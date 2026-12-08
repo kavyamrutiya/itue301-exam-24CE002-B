@@ -95,16 +95,16 @@ The separate DoctorPanel chunk confirms code splitting. The main file increased 
 
 ## Doctor cache measurements
 
-`node-cache` uses key `doctors:all` and a TTL of exactly 60 seconds. `GET /doctors` sends `X-Cache: MISS` for MongoDB reads and `HIT` for cached reads. Doctor availability PATCH invalidates the key. Each MISS below followed a doctor PATCH invalidation; the next GET gave a HIT. These are **actual local Node Fetch round-trip timings**, not Postman timings; Postman timing capture remains pending.
+`node-cache` uses key `doctors:all` and a TTL of exactly 60 seconds. `GET /doctors` sends `X-Cache: MISS` for MongoDB reads and `HIT` for cached reads. Doctor availability PATCH invalidates the key. Each MISS below followed a doctor PATCH invalidation; the next GET gave a HIT. These are **actual Postman collection timings recorded with the Newman runner** against local MongoDB. All 11 collection assertions passed.
 
 | Trial | MISS (ms) | HIT (ms) |
 | --- | ---: | ---: |
-| 1 | 1.08 | 0.33 |
-| 2 | 0.76 | 0.33 |
-| 3 | 0.65 | 0.32 |
-| Average | 0.83 | 0.33 |
+| 1 | 4 | 2 |
+| 2 | 3 | 1 |
+| 3 | 2 | 2 |
+| Average | 3.00 | 1.67 |
 
-In this local run, cached requests averaged about 0.50 ms faster; this small sample is not a production benchmark.
+In this local Postman run, cached requests averaged about 1.33 ms faster; this small sample is not a production benchmark.
 
 ## Events and scaling
 
@@ -114,4 +114,4 @@ Three API instances would each have an independent node-cache store, so doctor a
 
 ## Verified results and remaining evidence
 
-A local end-to-end API check passed 28 assertions: patient and doctor login, forced patient role, duplicate email and invalid phone handling, JWT/role/owner restrictions, seeded doctors, booking and fee rules, unavailable doctor and invalid input, slot conflict, patient isolation, cancellation and rebooking, status transitions, structured 404, three cache MISS/HIT pairs, cache invalidation, and a persisted MongoDB appointment. The duplicate email test returned mapped HTTP 409; no password hash appeared in API responses. The browser verified patient login, live video fee, successful booking, appointment card, combined filters, and the protected doctor route with lazy fallback and patient redirect. A real console trace verified reminder completion after the 201 response. An actual MongoDB Compass screenshot was captured locally for the PDF. Slow 3G DevTools and Postman screenshots/timings remain pending.
+A local end-to-end API check passed 28 assertions: patient and doctor login, forced patient role, duplicate email and invalid phone handling, JWT/role/owner restrictions, seeded doctors, booking and fee rules, unavailable doctor and invalid input, slot conflict, patient isolation, cancellation and rebooking, status transitions, structured 404, three cache MISS/HIT pairs, cache invalidation, and a persisted MongoDB appointment. Separate Postman collection runs through Newman passed 11 cache assertions and 4 booking assertions, including actual HTTP 201 and 409 responses. The duplicate email test returned mapped HTTP 409; no password hash appeared in API responses. The browser verified patient login, live video fee, successful booking, appointment card, combined filters, and the protected doctor route with lazy fallback and patient redirect. A real console trace verified reminder completion after the 201 response. An actual MongoDB Compass screenshot was captured locally for the PDF. Slow 3G DevTools and desktop Postman screenshots remain pending.
