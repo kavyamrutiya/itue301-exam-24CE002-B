@@ -1,6 +1,117 @@
 # MediSlot Clinic Appointment Booking System
 
-ITUE301 Advanced Web Development Frameworks practical examination — Roll 24CE002, Batch B, Set B.
+**ITUE301 Advanced Web Development Frameworks · Set B · Roll 24CE002 · Batch B**
 
-Implementation in progress. See the completed setup and usage details below as development continues.
-# itue301--exam-24CE002-B
+MediSlot lets patients register, book available clinic slots, see and filter their own appointments, and cancel booked visits. Doctors can change availability and advance a visit through its permitted statuses. The doctor list is cached for 60 seconds, and booking triggers a simulated reminder without holding the HTTP response open.
+
+## Technology stack
+
+- Frontend: React 19, Vite 7, React Router 7, JavaScript, Fetch, Context API, `React.lazy`, Suspense, responsive CSS.
+- Backend: Node.js 20, Express 5, Mongoose 8, MongoDB, bcrypt, jsonwebtoken, dotenv, cors, node-cache, Node.js EventEmitter.
+
+## Project layout
+
+```text
+frontend/  React pages, reusable components, auth context, API helper
+backend/   Express routes, controllers, middleware, Mongoose models, seed script, cache and events
+```
+
+## Setup and run
+
+Prerequisites: Node.js 20+, npm, and a running local MongoDB server or MongoDB Atlas database. MongoDB Compass is optional for inspection.
+
+```bash
+cd backend
+npm install
+cp .env.example .env
+# Edit .env: set MONGO_URI and a long random JWT_SECRET; select an available PORT.
+# For a local database: MONGO_URI=mongodb://127.0.0.1:27017/medislot
+npm start
+```
+
+The backend also starts with `node server.js`. On macOS, AirTunes may occupy port 5000; this development run used `PORT=5050`. In another terminal:
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+# Set VITE_API_URL to the backend address, e.g. http://localhost:5050/api/v1
+npm run dev
+```
+
+For a production check, run `npm run build` and `npm run preview` in `frontend/`. The example files have placeholders only. Actual `.env` files, `node_modules`, and `dist` are ignored.
+
+### Seed safe test data
+
+Set private test passwords in your shell and run the seed script. The script upserts three doctors, one unavailable, and two accounts with bcrypt hashes. It assigns the doctor role directly through the seed script; public registration always creates a patient. Passwords are never stored in source control.
+
+```bash
+cd backend
+export SEED_PATIENT_PASSWORD='choose-a-private-test-password'
+export SEED_DOCTOR_PASSWORD='choose-another-private-test-password'
+npm run seed
+```
+
+Test account emails are `patient@medislot.example` and `doctor@medislot.example`; use the passwords you supplied. The seed is idempotent and updates these accounts if rerun. Use MongoDB Compass with the configured `MONGO_URI` to inspect the exact `User`, `Doctor`, and `Appointment` collections.
+
+## API endpoints
+
+All paths start with `/api/v1`. Protected requests require `Authorization: Bearer <token>`.
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| POST | `/auth/register` | Public | Register patient |
+| POST | `/auth/login` | Public | Get 1-hour JWT |
+| GET | `/doctors` | Public | List doctors, `X-Cache` header |
+| PATCH | `/doctors/:id` | Doctor | Update `isAvailable` |
+| POST | `/appointments` | Patient | Book a slot |
+| GET | `/appointments/my` | Patient | List own visits |
+| PATCH | `/appointments/:id/cancel` | Owner patient | Cancel booked visit |
+| PATCH | `/appointments/:id/status` | Doctor | Advance visit status |
+
+Expected failures use `{ "success": false, "message": "..." }`. Validation and invalid transitions return 400, missing or invalid tokens 401, role or owner violations 403, missing resources 404, and duplicate email or occupied slots 409. Unexpected errors return 500 without raw database details.
+
+This API is **Richardson Maturity Model Level 2**: it has resource-oriented URLs, HTTP verbs and meaningful response status codes. It has no hypermedia controls, so it does not reach Level 3.
+
+## Appointment rules
+
+- Slots: 09:00, 09:30, 10:00, 10:30, 11:00, 11:30, 12:00, 12:30. Dates are stored at UTC midnight and cannot be in the past.
+- In-person fee is the doctor's consultation fee. Video fee is `Math.round(consultationFee * 0.8)`. The server ignores any client fee or patient ID and uses the JWT identity.
+- The doctor must exist and be available. A non-cancelled appointment in the same doctor/date/slot returns 409. Cancelled slots can be booked again.
+- Only the owner can cancel, and only while booked. Doctor transitions are `booked → checked-in → in-consultation → completed`; skipped, backward and terminal transitions return 400.
+- `GET /appointments/my` filters by the JWT patient, sorts dates descending, and populates doctor name and specialization. The frontend combines status and visit-type filters locally.
+- A `findOne` clash check implements the stated rule. A MongoDB partial unique index on active doctor/date/slot also protects concurrent inserts while allowing cancelled-slot rebooking; the index was inspected in the local database. Concurrent request stress testing has not been performed.
+
+## Lazy-loading measurement
+
+Both corrected builds used the same Vite configuration and local API URL. Sizes are Vite's uncompressed output; gzip values are shown separately. The eager build was recorded before changing the route back to `React.lazy`.
+
+| Build | Main JS | Main JS gzip | DoctorPanel chunk |
+| --- | ---: | ---: | ---: |
+| Static DoctorPanel import | 271.59 kB | 86.08 kB | None |
+| `React.lazy` DoctorPanel | 272.47 kB | 86.51 kB | 0.50 kB (0.30 kB gzip) |
+
+The separate DoctorPanel chunk confirms code splitting. The main file increased by 0.88 kB because this small panel is smaller than the lazy-loading machinery. The browser displayed the `Loading doctor tools…` fallback before showing the panel. Slow 3G DevTools Network screenshot remains pending.
+
+## Doctor cache measurements
+
+`node-cache` uses key `doctors:all` and a TTL of exactly 60 seconds. `GET /doctors` sends `X-Cache: MISS` for MongoDB reads and `HIT` for cached reads. Doctor availability PATCH invalidates the key. Each MISS below followed a doctor PATCH invalidation; the next GET gave a HIT. These are **actual local Node Fetch round-trip timings**, not Postman timings; Postman timing capture remains pending.
+
+| Trial | MISS (ms) | HIT (ms) |
+| --- | ---: | ---: |
+| 1 | 1.08 | 0.33 |
+| 2 | 0.76 | 0.33 |
+| 3 | 0.65 | 0.32 |
+| Average | 0.83 | 0.33 |
+
+In this local run, cached requests averaged about 0.50 ms faster; this small sample is not a production benchmark.
+
+## Events and scaling
+
+A shared `AppointmentEvents` instance emits `appointment-booked` after a successful save. The listener logs a start timestamp, waits two seconds without blocking the request, then logs done. In the local run, `POST /api/v1/appointments 201` appeared before `[REMINDER] done` for the same appointment number.
+
+Three API instances would each have an independent node-cache store, so doctor availability could differ between them; shared Redis would coordinate cache state and invalidation. In-process EventEmitter events are local and non-durable; a durable shared message queue and worker would handle reminders reliably. The implemented `findOne` check alone is not atomic; the partial unique MongoDB index enforces active-slot uniqueness, while cancelled records are excluded. Shared cache and queue infrastructure would let stateless API instances scale horizontally.
+
+## Verified results and remaining evidence
+
+A local end-to-end API check passed 28 assertions: patient and doctor login, forced patient role, duplicate email and invalid phone handling, JWT/role/owner restrictions, seeded doctors, booking and fee rules, unavailable doctor and invalid input, slot conflict, patient isolation, cancellation and rebooking, status transitions, structured 404, three cache MISS/HIT pairs, cache invalidation, and a persisted MongoDB appointment. The duplicate email test returned mapped HTTP 409; no password hash appeared in API responses. The browser verified patient login, live video fee, successful booking, appointment card, combined filters, and the protected doctor route with lazy fallback and patient redirect. A real console trace verified reminder completion after the 201 response. An actual MongoDB Compass screenshot was captured locally for the PDF. Slow 3G DevTools and Postman screenshots/timings remain pending.
