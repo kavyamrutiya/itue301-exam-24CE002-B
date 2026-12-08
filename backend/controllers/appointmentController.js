@@ -7,7 +7,7 @@ import appointmentEvents from '../events/appointmentEvents.js';
 export async function book(req, res) {
   const { doctorId, timeSlot, visitType } = req.body;
   const doctor = await Doctor.findById(doctorId);
-  if (!doctor || !doctor.isAvailable) return res.status(400).json({ success: false, message: 'Doctor does not exist or is unavailable' });
+  if (!doctor || !doctor.isAvailable || doctor.isActive === false) return res.status(400).json({ success: false, message: 'Doctor does not exist or is unavailable' });
   const date = req.appointmentDate;
   const clash = await Appointment.findOne({ doctorId, date, timeSlot, status: { $ne: 'cancelled' } });
   if (clash) return res.status(409).json({ success: false, message: 'This appointment slot is already taken' });

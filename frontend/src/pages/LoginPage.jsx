@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { homeForRole } from '../components/ProtectedRoute.jsx';
 
 export default function LoginPage() {
   const [mode, setMode] = useState('login');
@@ -16,7 +17,7 @@ export default function LoginPage() {
     event.preventDefault(); setError(''); setBusy(true);
     try {
       if (mode === 'register') { await api('/auth/register', { method: 'POST', body: JSON.stringify(form) }); setMode('login'); setError('Account created. Please sign in.'); }
-      else { const result = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email: form.email, password: form.password }) }); login(result.user, result.token); navigate(result.user.role === 'doctor' ? '/doctor' : '/book'); }
+      else { const result = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email: form.email, password: form.password }) }); login(result.user, result.token); navigate(homeForRole(result.user.role)); }
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }

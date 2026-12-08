@@ -8,7 +8,7 @@ export async function listDoctors(req, res) {
     res.set('X-Cache', 'HIT');
     return res.json({ success: true, doctors: cached });
   }
-  const doctors = await Doctor.find().sort({ name: 1 }).lean();
+  const doctors = await Doctor.find({ isActive: { $ne: false } }).sort({ name: 1 }).lean();
   doctorCache.set(doctorsKey, doctors);
   res.set('X-Cache', 'MISS');
   res.json({ success: true, doctors });

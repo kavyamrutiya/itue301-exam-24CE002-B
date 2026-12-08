@@ -54,6 +54,19 @@ npm run seed
 
 Test account emails are `patient@medislot.example` and `doctor@medislot.example`; use the passwords you supplied. The seed is idempotent and updates these accounts if rerun. Use MongoDB Compass with the configured `MONGO_URI` to inspect the exact `User`, `Doctor`, and `Appointment` collections.
 
+### Seed the admin account
+
+Public registration always creates patients, so the admin account is created only by a local seed script. Supply the credentials through your shell; nothing is stored in source control. The password must be at least 12 characters, and the script refuses to convert an existing patient or doctor email.
+
+```bash
+cd backend
+export SEED_ADMIN_EMAIL='admin@your-clinic.example'
+export SEED_ADMIN_PASSWORD='choose-a-long-private-admin-password'
+npm run seed:admin
+```
+
+Signing in as this account redirects to `/admin`. Patients and doctors who open `/admin` are sent back to their own home page.
+
 ## API endpoints
 
 All paths start with `/api/v1`. Protected requests require `Authorization: Bearer <token>`.
@@ -68,6 +81,14 @@ All paths start with `/api/v1`. Protected requests require `Authorization: Beare
 | GET | `/appointments/my` | Patient | List own visits |
 | PATCH | `/appointments/:id/cancel` | Owner patient | Cancel booked visit |
 | PATCH | `/appointments/:id/status` | Doctor | Advance visit status |
+
+### Admin endpoint
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| GET | `/admin/overview` | Admin | Clinic totals, doctor list and the 50 most recent appointments |
+
+Every route under `/admin` runs `authGuard` and `authorize('admin')`, so a missing token returns 401 and patient or doctor tokens return 403. Appointment records include patient names only; password hashes are never selected. The eight endpoints above are unchanged.
 
 Expected failures use `{ "success": false, "message": "..." }`. Validation and invalid transitions return 400, missing or invalid tokens 401, role or owner violations 403, missing resources 404, and duplicate email or occupied slots 409. Unexpected errors return 500 without raw database details.
 
