@@ -25,6 +25,15 @@ export async function myAppointments(req, res) {
   res.json({ success: true, appointments });
 }
 
+export async function doctorAppointments(req, res) {
+  const doctor = await Doctor.findById(req.doctorProfileId);
+  if (!doctor) return res.status(404).json({ success: false, message: 'Assigned doctor profile not found' });
+  const appointments = await Appointment.find({ doctorId: req.doctorProfileId })
+    .sort({ date: 1, timeSlot: 1 })
+    .populate('patientId', 'name');
+  res.json({ success: true, doctor, appointments });
+}
+
 export async function cancel(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid appointment ID' });
   const appointment = await Appointment.findById(req.params.id);
@@ -40,6 +49,9 @@ export async function updateStatus(req, res) {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid appointment ID' });
   const appointment = await Appointment.findById(req.params.id);
   if (!appointment) return res.status(404).json({ success: false, message: 'Appointment not found' });
+  if (String(appointment.doctorId) !== String(req.doctorProfileId)) {
+    return res.status(403).json({ success: false, message: 'You can update only your assigned appointments' });
+  }
   const next = { booked: 'checked-in', 'checked-in': 'in-consultation', 'in-consultation': 'completed' }[appointment.status];
   if (!next || req.body?.status !== next) return res.status(400).json({ success: false, message: 'Invalid status transition' });
   appointment.status = next;

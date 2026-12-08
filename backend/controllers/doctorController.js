@@ -18,6 +18,9 @@ export async function updateDoctor(req, res) {
   if (!mongoose.isValidObjectId(req.params.id) || typeof req.body?.isAvailable !== 'boolean') {
     return res.status(400).json({ success: false, message: 'Valid doctor ID and boolean isAvailable required' });
   }
+  if (String(req.doctorProfileId) !== req.params.id) {
+    return res.status(403).json({ success: false, message: 'You can update only your assigned doctor profile' });
+  }
   const doctor = await Doctor.findByIdAndUpdate(req.params.id, { isAvailable: req.body.isAvailable }, { new: true, runValidators: true });
   if (!doctor) return res.status(404).json({ success: false, message: 'Doctor not found' });
   doctorCache.del(doctorsKey);

@@ -1,12 +1,14 @@
 import { Router } from 'express';
-import { book, myAppointments, cancel, updateStatus } from '../controllers/appointmentController.js';
+import { book, myAppointments, doctorAppointments, cancel, updateStatus } from '../controllers/appointmentController.js';
 import authGuard from '../middleware/authGuard.js';
 import authorize from '../middleware/authorize.js';
 import validateAppointment from '../middleware/validateAppointment.js';
+import requireDoctorProfile from '../middleware/requireDoctorProfile.js';
 const router = Router();
 router.use(authGuard);
 router.post('/', authorize('patient'), validateAppointment, book);
 router.get('/my', authorize('patient'), myAppointments);
+router.get('/doctor', authorize('doctor'), requireDoctorProfile, doctorAppointments);
 router.patch('/:id/cancel', authorize('patient'), cancel);
-router.patch('/:id/status', authorize('doctor'), updateStatus);
+router.patch('/:id/status', authorize('doctor'), requireDoctorProfile, updateStatus);
 export default router;
