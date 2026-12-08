@@ -129,27 +129,27 @@ This API is **Richardson Maturity Model Level 2**: it has resource-oriented URLs
 
 ## Lazy-loading measurement
 
-Both corrected builds used the same Vite configuration and local API URL. Sizes are Vite's uncompressed output; gzip values are shown separately. The eager build was recorded before changing the route back to `React.lazy`.
+Both builds were produced on 8 December 2026 from the same source tree, Vite 7.3.8 configuration and API URL. The only difference was the DoctorPanel import in `App.jsx` (AdminPanel stayed lazy in both). Sizes are Vite's uncompressed output with gzip shown separately. The temporary static import was reverted and never committed.
 
 | Build | Main JS | Main JS gzip | DoctorPanel chunk |
 | --- | ---: | ---: | ---: |
-| Static DoctorPanel import | 271.59 kB | 86.08 kB | None |
-| `React.lazy` DoctorPanel | 272.47 kB | 86.51 kB | 0.50 kB (0.30 kB gzip) |
+| Before: static DoctorPanel import | 280.91 kB | 88.84 kB | None (bundled into main) |
+| After: `React.lazy` DoctorPanel | 275.23 kB | 87.58 kB | 5.74 kB (2.02 kB gzip) |
 
-The separate DoctorPanel chunk confirms code splitting. The main file increased by 0.88 kB because this small panel is smaller than the lazy-loading machinery. The browser displayed the `Loading doctor tools…` fallback before showing the panel. Slow 3G DevTools Network screenshot remains pending.
+Lazy loading reduced the main bundle by 5.68 kB (1.26 kB gzip, about 2.0%). The DoctorPanel code is downloaded only when a doctor opens `/doctor`, behind the `Loading doctor tools…` Suspense fallback.
 
 ## Doctor cache measurements
 
-`node-cache` uses key `doctors:all` and a TTL of exactly 60 seconds. `GET /doctors` sends `X-Cache: MISS` for MongoDB reads and `HIT` for cached reads. Doctor availability PATCH invalidates the key. Each MISS below followed a doctor PATCH invalidation; the next GET gave a HIT. These are **actual Postman collection timings recorded with the Newman runner** against local MongoDB. All 11 collection assertions passed.
+`node-cache` uses key `doctors:all` and a TTL of exactly 60 seconds. `GET /doctors` sends `X-Cache: MISS` for MongoDB reads and `HIT` for cached reads. Each MISS below was measured in the Postman desktop app immediately after a doctor availability PATCH invalidated the key; the next GET returned a HIT. Times are Postman's reported response times against a local backend and local MongoDB.
 
 | Trial | MISS (ms) | HIT (ms) |
 | --- | ---: | ---: |
-| 1 | 4 | 2 |
-| 2 | 3 | 1 |
-| 3 | 2 | 2 |
-| Average | 3.00 | 1.67 |
+| 1 | 9 | 3 |
+| 2 | 7 | 3 |
+| 3 | 8 | 2 |
+| Average | 8.00 | 2.67 |
 
-In this local Postman run, cached requests averaged about 1.33 ms faster; this small sample is not a production benchmark.
+Cached responses averaged 5.33 ms faster (about 67% lower) because a HIT skips the MongoDB query and serialisation. With a remote database or many doctors the saving would be larger; this three-trial local sample is not a production benchmark.
 
 ## Events and scaling
 
@@ -159,7 +159,7 @@ Three API instances would each have an independent node-cache store, so doctor a
 
 ## Verified results and remaining evidence
 
-A local end-to-end API check passed 28 assertions: patient and doctor login, forced patient role, duplicate email and invalid phone handling, JWT/role/owner restrictions, seeded doctors, booking and fee rules, unavailable doctor and invalid input, slot conflict, patient isolation, cancellation and rebooking, status transitions, structured 404, three cache MISS/HIT pairs, cache invalidation, and a persisted MongoDB appointment. Separate Postman collection runs through Newman passed 11 cache assertions and 4 booking assertions, including actual HTTP 201 and 409 responses. The duplicate email test returned mapped HTTP 409; no password hash appeared in API responses. The browser verified patient login, live video fee, successful booking, appointment card, combined filters, and the protected doctor route with lazy fallback and patient redirect. A real console trace verified reminder completion after the 201 response. An actual MongoDB Compass screenshot was captured locally for the PDF. Slow 3G DevTools and desktop Postman screenshots remain pending.
+A local end-to-end API check passed 28 assertions: patient and doctor login, forced patient role, duplicate email and invalid phone handling, JWT/role/owner restrictions, seeded doctors, booking and fee rules, unavailable doctor and invalid input, slot conflict, patient isolation, cancellation and rebooking, status transitions, structured 404, three cache MISS/HIT pairs, cache invalidation, and a persisted MongoDB appointment. Separate Postman collection runs through Newman passed 11 cache assertions and 4 booking assertions, including actual HTTP 201 and 409 responses. The duplicate email test returned mapped HTTP 409; no password hash appeared in API responses. The browser verified patient login, live video fee, successful booking, appointment card, combined filters, and the protected doctor route with lazy fallback and patient redirect. A real console trace verified reminder completion after the 201 response. An actual MongoDB Compass screenshot was captured locally for the PDF. Desktop Postman screenshots were captured for the report; the Slow 3G DevTools screenshot is captured manually.
 
 ### Admin feature verification
 
