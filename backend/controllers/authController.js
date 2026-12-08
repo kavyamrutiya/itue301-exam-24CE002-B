@@ -22,6 +22,9 @@ export async function login(req, res) {
   if (!user || typeof password !== 'string' || !(await bcrypt.compare(password, user.password))) {
     return res.status(401).json({ success: false, message: 'Invalid credentials' });
   }
+  if (user.isActive === false) {
+    return res.status(403).json({ success: false, message: 'This account has been deactivated. Please contact the clinic administrator.' });
+  }
   const token = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
   res.json({ success: true, token, user: publicUser(user) });
 }

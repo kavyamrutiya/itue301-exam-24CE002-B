@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { adminOverview } from '../controllers/adminController.js';
 import { listAdminDoctors, createAdminDoctor, updateAdminDoctor, setAdminDoctorAvailability, deactivateAdminDoctor } from '../controllers/adminDoctorController.js';
+import { getMyProfile, listAdministrators, createAdministrator, updateAdministrator, deactivateAdministrator } from '../controllers/adminAccountController.js';
 import authGuard from '../middleware/authGuard.js';
 import authorize from '../middleware/authorize.js';
 
@@ -15,5 +16,11 @@ router.post('/doctors', createAdminDoctor);
 router.patch('/doctors/:id', updateAdminDoctor);
 router.patch('/doctors/:id/availability', setAdminDoctorAvailability);
 router.patch('/doctors/:id/deactivate', deactivateAdminDoctor);
+
+router.get('/me', getMyProfile);
+router.get('/administrators', listAdministrators);
+router.post('/administrators', createAdministrator);
+router.patch('/administrators/:id', updateAdministrator);
+router.patch('/administrators/:id/deactivate', deactivateAdministrator);
 
 export default router;
