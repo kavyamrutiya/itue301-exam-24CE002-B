@@ -1,17 +1,23 @@
 import Appointment, { statuses } from '../models/Appointment.js';
 import Doctor from '../models/Doctor.js';
 import User from '../models/User.js';
+import { clinicNow } from '../utils/clinicTime.js';
 
-const RECENT_APPOINTMENT_LIMIT = 50;
+const RECENT_APPOINTMENT_LIMIT = 8;
 
-export async function adminOverview(req, res) {
-  const [totalDoctors, availableDoctors, totalPatients, statusCounts, doctors, appointmentsPerDoctor, recentAppointments] = await Promise.all([
-    Doctor.countDocuments(),
-    Doctor.countDocuments({ isAvailable: true }),
+export async function adminDashboard(req, res) {
+  // Appointment dates are stored at UTC midnight of the Asia/Kolkata clinic date.
+  const today = new Date(`${clinicNow().date}T00:00:00.000Z`);
+  const activeDoctor = { isActive: { $ne: false } };
+  const [totalDoctors, availableDoctors, deactivatedDoctors, totalPatients, totalAdministrators, todaysAppointments, statusCounts, revenue, recentAppointments] = await Promise.all([
+    Doctor.countDocuments(activeDoctor),
+    Doctor.countDocuments({ ...activeDoctor, isAvailable: true }),
+    Doctor.countDocuments({ isActive: false }),
     User.countDocuments({ role: 'patient' }),
+    User.countDocuments({ role: 'admin', isActive: { $ne: false } }),
+    Appointment.countDocuments({ date: today }),
     Appointment.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
-    Doctor.find().sort({ name: 1 }).select('name specialization consultationFee isAvailable').lean(),
-    Appointment.aggregate([{ $group: { _id: '$doctorId', total: { $sum: 1 }, active: { $sum: { $cond: [{ $in: ['$status', ['booked', 'checked-in', 'in-consultation']] }, 1, 0] } } } }]),
+    Appointment.aggregate([{ $match: { status: 'completed' } }, { $group: { _id: null, total: { $sum: '$fee' } } }]),
     Appointment.find()
       .sort({ createdAt: -1 })
       .limit(RECENT_APPOINTMENT_LIMIT)
@@ -23,27 +29,26 @@ export async function adminOverview(req, res) {
 
   const byStatus = Object.fromEntries(statuses.map(status => [status, 0]));
   for (const { _id, count } of statusCounts) byStatus[_id] = count;
-  const totalAppointments = Object.values(byStatus).reduce((sum, count) => sum + count, 0);
-  const perDoctor = new Map(appointmentsPerDoctor.map(({ _id, total, active }) => [String(_id), { total, active }]));
 
   res.json({
     success: true,
+    clinicDate: clinicNow().date,
     stats: {
       totalDoctors,
       availableDoctors,
+      unavailableDoctors: totalDoctors - availableDoctors,
+      deactivatedDoctors,
       totalPatients,
-      totalAppointments,
+      totalAdministrators,
+      totalAppointments: Object.values(byStatus).reduce((sum, count) => sum + count, 0),
+      todaysAppointments,
       bookedAppointments: byStatus.booked,
+      checkedInAppointments: byStatus['checked-in'],
+      inConsultationAppointments: byStatus['in-consultation'],
       completedAppointments: byStatus.completed,
       cancelledAppointments: byStatus.cancelled,
-      appointmentsByStatus: byStatus,
+      completedRevenue: revenue[0]?.total || 0,
     },
-    doctors: doctors.map(doctor => ({
-      ...doctor,
-      totalAppointments: perDoctor.get(String(doctor._id))?.total || 0,
-      activeAppointments: perDoctor.get(String(doctor._id))?.active || 0,
-    })),
-    appointments: recentAppointments,
-    appointmentLimit: RECENT_APPOINTMENT_LIMIT,
+    recentAppointments,
   });
 }

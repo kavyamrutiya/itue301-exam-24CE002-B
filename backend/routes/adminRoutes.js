@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { adminOverview } from '../controllers/adminController.js';
+import { adminDashboard } from '../controllers/adminController.js';
 import { listAdminDoctors, createAdminDoctor, updateAdminDoctor, setAdminDoctorAvailability, deactivateAdminDoctor } from '../controllers/adminDoctorController.js';
 import { getMyProfile, listAdministrators, createAdministrator, updateAdministrator, deactivateAdministrator } from '../controllers/adminAccountController.js';
 import { listPatients, updatePatient, listAllAppointments } from '../controllers/adminPatientController.js';
@@ -10,7 +10,7 @@ const router = Router();
 // Every administrator endpoint requires a valid token for an active admin account.
 router.use(authGuard, authorize('admin'));
 
-router.get('/overview', adminOverview);
+router.get('/dashboard', adminDashboard);
 
 router.get('/doctors', listAdminDoctors);
 router.post('/doctors', createAdminDoctor);
