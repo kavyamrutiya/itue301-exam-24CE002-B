@@ -1,3 +1,4 @@
+import React from 'react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AppointmentCard from '../components/AppointmentCard.jsx';
@@ -25,7 +26,7 @@ export default function MyAppointmentsPage() {
   async function cancelAppointment(appointmentNo) {
     const target = appointments.find(item => item.appointmentNo === appointmentNo);
     if (!target) return;
-    try { const result = await api(`/appointments/${target._id}/cancel`, { method: 'PATCH', token }); setAppointments(items => items.map(item => item._id === target._id ? result.appointment : item)); }
+    try { const result = await api(`/appointments/${target._id}/cancel`, { method: 'PATCH', token }); setAppointments(items => items.map(item => item._id === target._id ? { ...result.appointment, doctorId: item.doctorId } : item)); }
     catch (err) { if (err.status === 401) { logout(); navigate('/'); } else setError(err.message); }
   }
   const visible = appointments.filter(item => (status === 'All' || item.status === status) && (type === 'All' || item.visitType === type));
