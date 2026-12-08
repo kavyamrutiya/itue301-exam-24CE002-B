@@ -65,7 +65,7 @@ export SEED_ADMIN_PASSWORD='choose-a-long-private-admin-password'
 npm run seed:admin
 ```
 
-Signing in as this account redirects to `/admin`. Patients and doctors who open `/admin` are sent back to their own home page.
+Signing in as this account redirects to `/admin`. Patients and doctors who open `/admin` are sent back to their own home page. Further administrators and doctor accounts can then be created from the Admin Panel.
 
 ## API endpoints
 
@@ -82,13 +82,37 @@ All paths start with `/api/v1`. Protected requests require `Authorization: Beare
 | PATCH | `/appointments/:id/cancel` | Owner patient | Cancel booked visit |
 | PATCH | `/appointments/:id/status` | Doctor | Advance visit status |
 
-### Admin endpoint
+### Admin endpoints (additional feature)
 
-| Method | Path | Access | Purpose |
-| --- | --- | --- | --- |
-| GET | `/admin/overview` | Admin | Clinic totals, doctor list and the 50 most recent appointments |
+These extend the application; the eight endpoints above keep their contracts and access rules.
 
-Every route under `/admin` runs `authGuard` and `authorize('admin')`, so a missing token returns 401 and patient or doctor tokens return 403. Appointment records include patient names only; password hashes are never selected. The eight endpoints above are unchanged.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/admin/dashboard` | Doctor, patient, admin and per-status counts, today's appointments, revenue from completed visits |
+| GET | `/admin/doctors` | All doctors with linked account contact, availability and visit counts |
+| POST | `/admin/doctors` | Create a Doctor profile and its linked doctor-role login account |
+| PATCH | `/admin/doctors/:id` | Edit name, email, phone, specialization, fee and availability |
+| PATCH | `/admin/doctors/:id/availability` | Set `isAvailable` |
+| PATCH | `/admin/doctors/:id/deactivate` | Soft-delete a doctor: hidden from booking, login disabled, history kept |
+| GET | `/admin/patients` | Patients with registration date and appointment totals (`?q=` search) |
+| PATCH | `/admin/patients/:id` | Edit patient name, email and phone |
+| GET | `/admin/appointments` | All appointments; filters `doctorId`, `patientId`, `date`, `status`, `visitType`, `q` (appointment number) |
+| GET | `/admin/administrators` | Administrator list |
+| POST | `/admin/administrators` | Create an administrator (role assigned on the server) |
+| PATCH | `/admin/administrators/:id` | Edit administrator name, email and phone |
+| PATCH | `/admin/administrators/:id/deactivate` | Deactivate an administrator |
+| GET | `/admin/me` | Signed-in administrator's profile |
+
+Security rules:
+
+- Every `/admin` route runs `authGuard` and `authorize('admin')`: no token gives 401, patient or doctor tokens give 403.
+- Writes copy only allowlisted fields from the body (`utils/adminValidation.js`), so `role`, `isActive`, `password` or `doctorProfileId` in a request are ignored. Inputs are validated: 10-digit phone, email format and uniqueness (409), fee ₹100–₹5000, password at least 8 characters with matching confirmation.
+- Responses never select the password hash. Request logs record only method, path, status and time.
+- `User` and `Doctor` gain an `isActive` flag (default `true`). Deactivated users get 403 at login, and `authGuard` re-checks the account on every request, so their unexpired tokens return 401 immediately. JWT expiry stays at one hour.
+- An administrator cannot deactivate their own account, and the last active administrator cannot be deactivated.
+- Creating a doctor hashes the password first, then inserts the Doctor and the linked User. The local MongoDB is a standalone server without transactions, so if the User insert fails (for example a duplicate email race) the new Doctor is deleted again.
+- Doctor create, edit, availability and deactivation all delete the `doctors:all` cache key. `GET /doctors` hides deactivated doctors and booking rejects them. Fee changes affect new bookings only, because each appointment stores its own fee.
+- Administrators can view appointments but cannot change status or cancel; those stay with the doctor-only and owner-only endpoints.
 
 Expected failures use `{ "success": false, "message": "..." }`. Validation and invalid transitions return 400, missing or invalid tokens 401, role or owner violations 403, missing resources 404, and duplicate email or occupied slots 409. Unexpected errors return 500 without raw database details.
 
@@ -136,3 +160,7 @@ Three API instances would each have an independent node-cache store, so doctor a
 ## Verified results and remaining evidence
 
 A local end-to-end API check passed 28 assertions: patient and doctor login, forced patient role, duplicate email and invalid phone handling, JWT/role/owner restrictions, seeded doctors, booking and fee rules, unavailable doctor and invalid input, slot conflict, patient isolation, cancellation and rebooking, status transitions, structured 404, three cache MISS/HIT pairs, cache invalidation, and a persisted MongoDB appointment. Separate Postman collection runs through Newman passed 11 cache assertions and 4 booking assertions, including actual HTTP 201 and 409 responses. The duplicate email test returned mapped HTTP 409; no password hash appeared in API responses. The browser verified patient login, live video fee, successful booking, appointment card, combined filters, and the protected doctor route with lazy fallback and patient redirect. A real console trace verified reminder completion after the 201 response. An actual MongoDB Compass screenshot was captured locally for the PDF. Slow 3G DevTools and desktop Postman screenshots remain pending.
+
+### Admin feature verification
+
+Local API test runs against MongoDB on 8 December 2026 passed: doctor creation with linked login (including a concurrent duplicate-email race leaving no orphan profile), doctor login and dashboard, doctor edits, fee changes not altering booked fees, availability changes with `doctors:all` cache MISS after each admin write, doctor deactivation (hidden from booking, login 403, old token 401, history kept), administrator creation and login, duplicate emails (409), self and last-admin deactivation protection, patient edits, appointment filters and search, and 401/403 on every admin route without an admin token. The 12-step workflow (admin creates doctor → patient books → doctor completes visit → dashboard updates → availability blocks new bookings → second admin manages the clinic) passed end to end. The eight mandatory endpoints, lazy-loaded DoctorPanel and AdminPanel chunks, and the asynchronous reminder (201 logged before `[REMINDER] done`) were re-checked afterwards.
