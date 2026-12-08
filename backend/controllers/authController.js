@@ -2,7 +2,10 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 
-const publicUser = user => ({ id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role });
+const publicUser = user => ({
+  id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role,
+  ...(user.role === 'doctor' ? { doctorProfileId: user.doctorProfileId } : {}),
+});
 
 export async function register(req, res) {
   const { name, email, password, phone } = req.body || {};

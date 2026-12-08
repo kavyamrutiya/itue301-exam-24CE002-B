@@ -20,9 +20,10 @@ try {
   for (const doctor of doctors) {
     await Doctor.updateOne({ name: doctor.name }, { $set: doctor }, { upsert: true, runValidators: true });
   }
+  const assignedProfile = await Doctor.findOne({ name: 'Dr. Ananya Shah' });
   const users = [
     { name: 'Test Patient', email: 'patient@medislot.example', phone: '9876543210', role: 'patient', password: process.env.SEED_PATIENT_PASSWORD },
-    { name: 'Test Doctor', email: 'doctor@medislot.example', phone: '9876543211', role: 'doctor', password: process.env.SEED_DOCTOR_PASSWORD },
+    { name: 'Dr. Ananya Shah', email: 'doctor@medislot.example', phone: '9876543211', role: 'doctor', doctorProfileId: assignedProfile._id, password: process.env.SEED_DOCTOR_PASSWORD },
   ];
   for (const user of users) {
     await User.updateOne({ email: user.email }, { $set: { ...user, password: await bcrypt.hash(user.password, 10) } }, { upsert: true, runValidators: true });
