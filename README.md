@@ -118,6 +118,12 @@ Expected failures use `{ "success": false, "message": "..." }`. Validation and i
 
 This API is **Richardson Maturity Model Level 2**: it has resource-oriented URLs, HTTP verbs and meaningful response status codes. It has no hypermedia controls, so it does not reach Level 3.
 
+## REST maturity: Richardson Level 2
+
+- **Level 1, resources:** the API exposes separate nouns under `/api/v1` (`/auth`, `/doctors`, `/appointments`) with sub-resources such as `/appointments/my` and `/appointments/:id/status`.
+- **Level 2, HTTP verbs and status codes:** `GET` only reads (safe and cacheable, which the doctor cache relies on), `POST` creates, and `PATCH` partially updates availability, cancellation and status. Responses use `200`, `201 Created`, `400`, `401`, `403`, `404` and `409 Conflict` with a consistent `{ success, message }` JSON body.
+- **Not Level 3:** responses carry no hypermedia links (HATEOAS); the React client knows the URLs.
+
 ## Appointment rules
 
 - Slots: 09:00, 09:30, 10:00, 10:30, 11:00, 11:30, 12:00, 12:30. Dates are stored at UTC midnight and cannot be in the past.
@@ -136,7 +142,7 @@ Both builds were produced on 8 December 2026 from the same source tree, Vite 7.3
 | Before: static DoctorPanel import | 280.91 kB | 88.84 kB | None (bundled into main) |
 | After: `React.lazy` DoctorPanel | 275.23 kB | 87.58 kB | 5.74 kB (2.02 kB gzip) |
 
-Lazy loading reduced the main bundle by 5.68 kB (1.26 kB gzip, about 2.0%). The DoctorPanel code is downloaded only when a doctor opens `/doctor`, behind the `Loading doctor tools…` Suspense fallback.
+Lazy loading reduced the main bundle by 5.68 kB (1.26 kB gzip, about 2.0%). The saving is modest because DoctorPanel is small next to React, React Router and the shared pages; patients and administrators no longer download doctor code at start-up, and the benefit grows as the doctor tools grow. The DoctorPanel code is requested only when a doctor opens `/doctor`, behind the `Loading doctor tools…` Suspense fallback; this was observed in the browser. The Chrome DevTools Slow 3G network capture of the on-demand download is performed manually and is not yet recorded here.
 
 ## Doctor cache measurements
 
@@ -151,15 +157,29 @@ Lazy loading reduced the main bundle by 5.68 kB (1.26 kB gzip, about 2.0%). The 
 
 Cached responses averaged 5.33 ms faster (about 67% lower) because a HIT skips the MongoDB query and serialisation. With a remote database or many doctors the saving would be larger; this three-trial local sample is not a production benchmark.
 
-## Events and scaling
+## EventEmitter verification
 
-A shared `AppointmentEvents` instance emits `appointment-booked` after a successful save. The listener logs a start timestamp, waits two seconds without blocking the request, then logs done. In the local run, `POST /api/v1/appointments 201` appeared before `[REMINDER] done` for the same appointment number.
+A shared `AppointmentEvents` instance emits `appointment-booked` after a successful save, and the controller returns `201` immediately. The listener logs `[REMINDER] start`, waits two seconds with a non-blocking timer, then logs `[REMINDER] done`. Observed backend logs on 8 December 2026:
 
-Three API instances would each have an independent node-cache store, so doctor availability could differ between them; shared Redis would coordinate cache state and invalidation. In-process EventEmitter events are local and non-durable; a durable shared message queue and worker would handle reminders reliably. The implemented `findOne` check alone is not atomic; the partial unique MongoDB index enforces active-slot uniqueness, while cancelled records are excluded. Shared cache and queue infrastructure would let stateless API instances scale horizontally.
+```text
+[REMINDER] start 2026-12-08T09:38:35.727Z MS1796722715724137804
+POST /api/v1/appointments 201 8.4ms
+[REMINDER] done 2026-12-08T09:38:37.728Z MS1796722715724137804
+```
+
+The POST response took 8.4 ms and was logged before `[REMINDER] done`, which followed about 2.0 s later. A second run during final verification logged `201 11.3ms` for MS1796723443580887022, with that reminder's done line 2.0 s after its start, so the HTTP response never waits for the reminder.
+
+## Scaling analysis (three instances)
+
+Three API instances would each hold an independent node-cache, so one instance could serve a stale doctor list for up to 60 seconds after another changes availability; a shared Redis cache with central invalidation fixes this. In-process EventEmitter events exist only in the instance that emitted them and are lost if it crashes, so reminders should move to a durable message queue (for example RabbitMQ or BullMQ) processed by a worker. The `findOne` clash check is not atomic, so two instances could both pass it for the same slot; the partial unique MongoDB index on active doctor/date/slot makes the database reject the second insert, which is returned as 409. JWT authentication keeps the API stateless, so identical instances can sit behind a load balancer without sticky sessions.
 
 ## Verified results and remaining evidence
 
 A local end-to-end API check passed 28 assertions: patient and doctor login, forced patient role, duplicate email and invalid phone handling, JWT/role/owner restrictions, seeded doctors, booking and fee rules, unavailable doctor and invalid input, slot conflict, patient isolation, cancellation and rebooking, status transitions, structured 404, three cache MISS/HIT pairs, cache invalidation, and a persisted MongoDB appointment. Separate Postman collection runs through Newman passed 11 cache assertions and 4 booking assertions, including actual HTTP 201 and 409 responses. The duplicate email test returned mapped HTTP 409; no password hash appeared in API responses. The browser verified patient login, live video fee, successful booking, appointment card, combined filters, and the protected doctor route with lazy fallback and patient redirect. A real console trace verified reminder completion after the 201 response. An actual MongoDB Compass screenshot was captured locally for the PDF. Desktop Postman screenshots were captured for the report; the Slow 3G DevTools screenshot is captured manually.
+
+### Final verification run (8 December 2026)
+
+Before the final push, `npm run build` completed (separate `DoctorPanel` 5.74 kB chunk), `npm run dev` started the frontend, and the backend started with `npm start` and connected to MongoDB. A live API run against that backend passed 25 of 25 checks: patient and doctor login; doctor availability PATCH followed by `X-Cache: MISS` then `HIT`; booking `201` with in-person fee 650 and video fee 520 (80%); duplicate slot `409`; elapsed slot `400`; missing token `401`; doctor booking, patient doctor-update and patient admin access all `403`; own appointment list; owner cancellation `200` and repeat cancellation `400`; skipped and backward status transitions `400` and the full `booked → checked-in → in-consultation → completed` flow `200`; malformed ID `400`; duplicate email `409`; invalid phone `400`; unknown route `404`. Not yet recorded: the Slow 3G DevTools capture.
 
 ### Admin feature verification
 
