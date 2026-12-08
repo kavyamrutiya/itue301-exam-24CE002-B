@@ -1,9 +1,10 @@
+import bcrypt from 'bcrypt';
 import mongoose from 'mongoose';
 import Doctor from '../models/Doctor.js';
 import User from '../models/User.js';
 import Appointment from '../models/Appointment.js';
 import { doctorCache, doctorsKey } from '../utils/cache.js';
-import { pickValid, badRequest } from '../utils/adminValidation.js';
+import { pickValid, passwordsMatch, badRequest, escapeRegex } from '../utils/adminValidation.js';
 
 const notFound = res => res.status(404).json({ success: false, message: 'Doctor not found' });
 
@@ -44,6 +45,55 @@ async function loadDoctor(req, res) {
 export async function listAdminDoctors(req, res) {
   const doctors = await Doctor.find().sort({ isActive: -1, name: 1 }).lean();
   res.json({ success: true, doctors: await shapeDoctors(doctors) });
+}
+
+export async function createAdminDoctor(req, res) {
+  const { values, errors } = pickValid(req.body, {
+    required: ['name', 'email', 'phone', 'specialization', 'consultationFee', 'password'],
+    optional: ['isAvailable'],
+  });
+  if (errors.length) return badRequest(res, errors);
+  if (!passwordsMatch(req.body)) return badRequest(res, 'Password and confirm password must match');
+
+  if (await User.exists({ email: values.email })) {
+    return res.status(409).json({ success: false, message: 'Email is already registered' });
+  }
+  const sameProfile = await Doctor.exists({
+    isActive: { $ne: false },
+    name: new RegExp(`^${escapeRegex(values.name)}$`, 'i'),
+    specialization: new RegExp(`^${escapeRegex(values.specialization)}$`, 'i'),
+  });
+  if (sameProfile) {
+    return res.status(409).json({ success: false, message: 'An active doctor with this name and specialization already exists' });
+  }
+
+  // Hash before writing anything so a hashing failure cannot leave a half-created doctor.
+  const passwordHash = await bcrypt.hash(values.password, 10);
+  const doctor = await Doctor.create({
+    name: values.name,
+    specialization: values.specialization,
+    consultationFee: values.consultationFee,
+    isAvailable: values.isAvailable ?? true,
+  });
+  let account;
+  try {
+    // Role and profile link are set on the server; nothing from req.body chooses them.
+    account = await User.create({
+      name: values.name, email: values.email, phone: values.phone,
+      password: passwordHash, role: 'doctor', doctorProfileId: doctor._id,
+    });
+  } catch (error) {
+    // The local MongoDB is standalone (no transactions), so roll back the profile manually.
+    await Doctor.deleteOne({ _id: doctor._id });
+    throw error;
+  }
+  doctorCache.del(doctorsKey);
+  const [shaped] = await shapeDoctors([doctor.toObject()]);
+  res.status(201).json({
+    success: true,
+    doctor: shaped,
+    account: { id: account._id, name: account.name, email: account.email, phone: account.phone, role: account.role, doctorProfileId: account.doctorProfileId },
+  });
 }
 
 export async function updateAdminDoctor(req, res) {
